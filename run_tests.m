@@ -1,0 +1,10 @@
+function run_tests()
+%RUN_TESTS  Checks of the power model, the path mathematics, the planner and the flight simulation. About 40 s.
+p = drone_params(); T = p.m*p.g/4; v = inflow(T,0,0,p); report('hover: air speed through the propeller against momentum theory',abs(v-sqrt(T/(2*p.rho*p.A))),1e-9,'m/s'); v = inflow(T,2,10,p); report('   and in forward climb: equation left over',abs(v-T/(2*p.rho*p.A)/hypot(10,2+v)),1e-6,'m/s');
+o = zeros(3,50); t = linspace(0,5,50); [~,P,w] = power_use(p,t,o,o,o,0.9); report('hover: propellers carry the weight',abs(4*p.kT*w(1,5)^2/(p.m*p.g)-1),1e-9,''); report('   power between 130 and 180 W',abs(P(5)-155),25,'W off 155'); u = o; u(1,:) = 8; [~,a] = power_use(p,t,u,o,o,0.9); [~,b] = power_use(p,t,o,o,-u,0.9); report('flying at 8 m/s costs the same as hovering in 8 m/s wind',abs(a(5)-b(5)),1e-9,'W');
+k = [zeros(1,6) 0.1 0.2 0.3 0.5 0.7 0.9 ones(1,6)]; h = 1e-4; B = path_basis(k,[0.4-h 0.4 0.4+h]); c = sin((1:12)'); y = B{1}*c; report('path: speed against differences',abs((y(3)-y(1))/2/h-B{2}(2,:)*c),1e-5,''); report('   acceleration against differences',abs((y(3)-2*y(2)+y(1))/h^2-B{3}(2,:)*c),1e-3,'');
+s = fly_best(p,[0 0 10],[100 0 10]); c = fly_best(p,[0 0 10],[100 0 10],struct('speed',12)); report('100 m: best path against the best constant speed',s.energy/c.energy,0.8,''); report('   limits broken by',s.broken,5e-3,''); report('   starts and ends at rest, in the right places',norm(s.v(:,1))+norm(s.v(:,end))+norm(s.p(:,end)-[100;0;10]),1e-6,'');
+f = fly_sim(p,s); g = fly_sim(p,c); report('full simulation: energy against the plan',abs(f.energy/s.energy-1),0.12,''); report('   the same for the smooth constant speed',abs(g.energy/c.energy-1),0.01,''); report('   off the path',f.worst,0.3,'m'); report('   best path still wins when really flown',f.energy/g.energy,0.85,'');
+W = wind_at(p,[5 0],[20 5]); report('wind: as given at 20 m, weaker at 5 m',abs(W(1,1)-5)+max(0,W(1,2)-4),1e-9,'m/s');
+end
+function report(n,v,lim,u), s = {'FAIL','PASS'}; fprintf('%s %s: %.3g %s (limit %g)\n',s{(v<=lim)+1},n,v,u,lim); assert(v<=lim,'%s',n); end

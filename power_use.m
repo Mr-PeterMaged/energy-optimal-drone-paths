@@ -1,0 +1,9 @@
+function [I,P,w,T] = power_use(p,t,v,a,wind,soc,soh,yaw)
+%POWER_USE  Battery current and power along a flight. v, a: 3 x n speed and acceleration; wind: 3 x n. Attitude, turning rates and the four propeller speeds follow from the motion itself (a quadrotor is differentially flat).
+% I: battery current (A), P: power taken from the cells, w: propeller speeds 4 x n, T: struct with thrust, tilt.
+if nargin<7, soh = 1; end, if nargin<8, yaw = 0; end, n = numel(t); u = v-wind; s = sqrt(sum(u.^2,1)); cd = p.cda(1)*ones(1,n); cd = cd+(p.cda(3)-p.cda(1))*(u(3,:)./max(s,0.1)).^2; D = -0.5*p.rho*s.*cd.*u; f = p.m*a-D; f(3,:) = f(3,:)+p.m*p.g; F = sqrt(sum(f.^2,1)); b3 = f./F; x = [cos(yaw);sin(yaw);0]*ones(1,n); b2 = cross(b3,x); b2 = b2./sqrt(sum(b2.^2,1)); b1 = cross(b2,b3);
+d1 = slope(b1,t); d2 = slope(b2,t); d3 = slope(b3,t); O = [-sum(b2.*d3,1);sum(b1.*d3,1);-sum(b1.*d2,1)]; dO = slope(O,t); J = p.J'; M = J.*dO+cross(O,J.*O); l = p.arm/sqrt(2); A = [1 1 1 1;l -l -l l;-l -l l l;p.kQ -p.kQ p.kQ -p.kQ]; Ti = A\[F;M]; w = sqrt(max(Ti,0.02)/p.kT); T.low = min(Ti,[],1);
+up = sum(u.*b3,1); side = sqrt(max(0,s.^2-up.^2)); vi = inflow(Ti,up,side,p); mu = side./(w*p.R); Pm = p.kappa*Ti.*vi+Ti.*up+p.P0*w.^3.*(1+p.mu*mu.^2); Pm = max(Pm,0.05*p.P0*w.^3); dw = zeros(4,n); for i = 1:4, dw(i,:) = slope(w(i,:),t); end, Q = Pm./w+p.Jr*dw; Im = Q*p.Kv+p.I0; Um = w/p.Kv+Im*p.Rm; Pe = sum(max(0,Um.*Im),1)/p.esc+p.aux;
+U = ocv(soc); R = p.Rb*(1+1.5*(1-soh)/0.2); I = (U-sqrt(max(0,U.^2-4*R*Pe)))/(2*R); P = U.*I; T.thrust = F; T.tilt = acos(max(-1,min(1,b3(3,:)))); T.volt = U-I*R; T.need = max(Um,[],1)-T.volt; T.R = cat(3,b1,b2,b3); T.rate = O; T.moment = M; T.over = 4*R*Pe./U.^2;
+end
+function d = slope(y,t), h = t(2)-t(1); d = zeros(size(y)); d(:,2:end-1) = (y(:,3:end)-y(:,1:end-2))/(2*h); d(:,1) = (-3*y(:,1)+4*y(:,2)-y(:,3))/(2*h); d(:,end) = (3*y(:,end)-4*y(:,end-1)+y(:,end-2))/(2*h); end
